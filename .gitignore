@@ -1,0 +1,13 @@
+# data and caches (never commit raw data or credentials)
+data/
+*.parquet
+*.zip
+kaggle.json
+logs/
+*.log
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

@@ -1,0 +1,39 @@
+# Single source of truth for the pipeline. Every methodological choice here has an
+# entry in DECISIONS.md (D-xx). Changing a value changes the cache key of every stage
+# that reads it, so stale intermediate files are never reused.
+
+seed: 20261202
+
+paths:
+  raw: data/raw
+  interim: data/interim
+  results: results
+  figures: figures
+
+data:
+  kaggle_dataset: ealtman2019/ibm-transactions-for-anti-money-laundering-aml
+  trans_file: HI-Small_Trans.csv
+  patterns_file: HI-Small_Patterns.txt
+
+split:
+  # Day 1 = first calendar date in the data (00:00 boundaries).
+  train_days: [1, 6]
+  val_days: [7, 8]
+  test_days: [9, 10]
+
+features:
+  amount_unit: usd # D-02: amounts converted to USD with rates from train-window rows
+
+graph:
+  mode: point_in_time # D-01: a train row on day d uses the graph of days 1..d-1;
+  #                     validation and test rows use the graph of the whole train window
+
+model:
+  imbalance: none # D-03: no reweighting, no downsampling
+  n_configs: 20 # D-04: random search, the same sampled configs for both arms
+  early_stopping_rounds: 100
+  max_rounds: 3000
+
+eval:
+  alert_budget: 0.005 # top 0.5% of test transactions
+  n_bootstrap: 1000
