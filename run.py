@@ -22,8 +22,19 @@ def stage_data(cfg: dict) -> None:
     print(profile(cfg))
 
 
+def stage_features(cfg: dict) -> None:
+    import polars as pl
+
+    from amlgraph.features import build_features, summary
+
+    df = build_features(cfg)
+    with pl.Config(tbl_cols=-1, tbl_width_chars=200):
+        print(summary(df))
+
+
 STAGES = {
     "data": stage_data,
+    "features": stage_features,
 }
 
 

@@ -20,13 +20,22 @@ split:
   train_days: [1, 6]
   val_days: [7, 8]
   test_days: [9, 10]
+  after_last: drop # D-05: days 11-18 (1,108 rows, 59% laundering) are dropped
+  fit_first_day: 2 # D-14: day 1 builds graph history only; both arms fit on days 2-6
 
 features:
   amount_unit: usd # D-02: amounts converted to USD with rates from train-window rows
+  weekday: weekend # D-06: is_weekend flag instead of weekday 0-6
 
 graph:
   mode: point_in_time # D-01: a train row on day d uses the graph of days 1..d-1;
   #                     validation and test rows use the graph of the whole train window
+  self_loops: keep # D-08a
+  pagerank_weight: count # D-08b
+  scale_counts: per_day # D-08c: count features divided by the number of history days
+
+patterns:
+  join_key: exact # D-07: exact and loose keys both match 3,209/3,209 rows
 
 model:
   imbalance: none # D-03: no reweighting, no downsampling

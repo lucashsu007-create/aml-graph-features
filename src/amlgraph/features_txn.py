@@ -47,6 +47,7 @@ def transaction_features(df: pl.DataFrame, rates: dict[str, float], vocab: dict[
     usd_per = pl.col("cur_paid").replace_strict(rates, default=None, return_dtype=pl.Float64)
     wd = pl.col("ts").dt.weekday() - 1  # polars: Monday = 1
     out = df.with_columns(
+        (pl.col("amt_paid") * usd_per).alias("amount_usd"),
         (pl.col("amt_paid") * usd_per).log1p().alias("log_amount"),
         *[pl.col(c).replace_strict({v: i for i, v in enumerate(vocab[c])}, default=None,
                                    return_dtype=pl.Int16).alias(c) for c in CAT_COLS],
