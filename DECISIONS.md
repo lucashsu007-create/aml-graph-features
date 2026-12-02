@@ -148,3 +148,58 @@ Day 1 rows have no history (every account is "unseen"); day 1 is also unusual (1
 
 **Choice: A** · `split.fit_first_day: 2`
 **Reason:** _(to write)_
+
+## D-09 · Bootstrap resampling unit
+
+Test = 862,792 rows, 956 laundering. Rows of one pattern or one account are not independent.
+
+- **A. Transactions** (as in the brief). Simplest; CIs probably too narrow.
+- **B. Sender-account clusters.** All rows of a sender move together; wider, more honest CIs.
+- **C. Report both.** A is the headline, B the robustness check.
+
+**Choice: C** · `eval.bootstrap_units: [transactions, sender_accounts]`
+**Reason:** _(to write)_
+
+## D-10 · Training seeds
+
+Bagging and `feature_fraction` make each fit depend on the seed; the bootstrap covers only
+test-set noise.
+
+- **A. One seed.**
+- **B. Three seeds.** Refit each arm's chosen configuration with 3 seeds; report the gap per seed.
+
+**Choice: B** · `model.n_seeds: 3` (the headline uses the config seed)
+**Reason:** _(to write)_
+
+## D-11 · Neighbour-label feature variants (leakage experiment 3)
+
+Feature: share of an account's counterparties that sent or received at least one
+laundering transaction; for sender and receiver.
+
+- **A. Naive only.** Labels of all of days 1–6 for every row, so a training row's own label
+  enters its own feature. Shows the leak.
+- **B. Naive + honest.** Honest = point-in-time labels (a row on day d uses days 1..d−1).
+  Shows the leak and whether a correct version still helps.
+
+**Choice: B** · `experiments.neighbour_variants: [naive, honest]`
+**Reason:** _(to write)_
+
+## D-12 · Scope of the random-split experiment (leakage experiment 1)
+
+- **A. Baseline arm only.** Split effect on transaction features only.
+- **B. Both arms.** Graph features from the random training rows; shows how a random
+  split inflates each arm and the gap.
+
+**Choice: B** · `experiments.random_split: [0.6, 0.2, 0.2]`
+**Reason:** _(to write)_
+
+## Defaults set by Claude (not chosen by me; listed so they can be challenged)
+
+- **Threads:** `model.num_threads: 8`. On this machine 16 threads ran 60× slower.
+  Compute only; a fixed thread count also keeps LightGBM deterministic.
+- **Leakage experiments reuse each arm's chosen configuration** from the main search (no
+  new search), so the only change in each experiment is the leak.
+- **Early stopping** on validation PR-AUC, 100 rounds patience, at most 3,000 rounds.
+- **Search space** (sampled once with the config seed): `num_leaves` {15, 31, 63, 127},
+  `learning_rate` log-uniform 0.03–0.2, `min_child_samples` {20, 50, 100, 200, 500},
+  `feature_fraction` and `bagging_fraction` uniform 0.5–1.0, `lambda_l2` log-uniform 0.001–10.
