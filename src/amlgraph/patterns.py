@@ -58,7 +58,7 @@ def load_patterns(path: str | Path) -> pl.DataFrame:
 
 def match_stats(txn: pl.DataFrame, pat: pl.DataFrame, key: list[str]) -> dict:
     """How well a join key links pattern rows to transaction rows."""
-    t = txn.select([*key, "txn_id", "is_laundering"])
+    t = txn.select(list(dict.fromkeys([*key, "txn_id", "is_laundering"])))
     p = pat.select([*key, "attempt_id"])
     j = p.join(t, on=key, how="left")
     per_pattern_row = j.group_by([*key, "attempt_id"]).agg(pl.col("txn_id").drop_nulls().len())

@@ -83,5 +83,5 @@ def load_transactions(cfg: dict) -> pl.DataFrame:
 def load_raw_strings(cfg: dict) -> pl.DataFrame:
     """The CSV with every ID as a string (used only by the profile to check ID formats)."""
     src = cfg_path(cfg, "raw") / cfg["data"]["trans_file"]
-    return pl.read_csv(src, has_header=False, skip_rows=1, schema=RAW_SCHEMA,
-                       columns=["from_bank", "to_bank"])
+    return (pl.scan_csv(src, has_header=False, skip_rows=1, schema=RAW_SCHEMA)
+            .select("from_bank", "to_bank").collect())
