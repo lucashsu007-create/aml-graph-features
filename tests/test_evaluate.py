@@ -65,3 +65,9 @@ def test_weighted_ap_when_top_rows_are_not_drawn():
     w = np.array([0, 2, 1, 1, 1])  # the top row is not in this resample
     expected = average_precision_score(np.repeat(y, w), np.repeat(s, w))
     assert SortedScores(s, y).ap(w) == pytest.approx(expected)
+
+
+def test_budget_rows_is_float_safe():
+    from amlgraph.evaluate import budget_rows
+    assert budget_rows(0.3, 10) == 3          # 0.3 * 10 = 3.0000000000000004 in floats
+    assert budget_rows(0.005, 862_792) == 4314

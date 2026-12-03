@@ -17,7 +17,8 @@ import polars as pl
 NBR_COLS = ["src_nbr_laund", "dst_nbr_laund"]
 
 
-def _involved(window: pl.DataFrame) -> pl.DataFrame:
+def involved_accounts(window: pl.DataFrame) -> pl.DataFrame:
+    """Accounts (nb, na) that sent or received at least one laundering transaction in window."""
     bad = window.filter(pl.col("is_laundering") == 1)
     return pl.concat([
         bad.select(pl.col("from_bank").alias("nb"), pl.col("from_acct").alias("na")),
@@ -34,7 +35,7 @@ def share_involved(window: pl.DataFrame) -> pl.DataFrame:
         e.select(pl.col("to_bank").alias("bank"), pl.col("to_acct").alias("acct"),
                  pl.col("from_bank").alias("nb"), pl.col("from_acct").alias("na")),
     ]).unique()
-    return (pairs.join(_involved(window), on=["nb", "na"], how="left")
+    return (pairs.join(involved_accounts(window), on=["nb", "na"], how="left")
             .group_by(["bank", "acct"]).agg(pl.col("inv").fill_null(0.0).mean().alias("share")))
 
 

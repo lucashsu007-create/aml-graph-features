@@ -12,11 +12,12 @@ from __future__ import annotations
 import numpy as np
 import polars as pl
 
+from .evaluate import budget_rows
 from .patterns import EXACT_KEY, LOOSE_KEY
 
 
 def alert_flags(scores: np.ndarray, budget: float) -> np.ndarray:
-    k = int(np.ceil(budget * len(scores)))
+    k = budget_rows(budget, len(scores))
     flag = np.zeros(len(scores), dtype=bool)
     flag[np.argsort(-scores, kind="stable")[:k]] = True
     return flag
@@ -66,4 +67,46 @@ def errors_markdown(table: pl.DataFrame, overlap: pl.DataFrame, budget: float) -
           "| Pattern | Both | Transaction features only | Graph arm only | Neither |", "|---|---|---|---|---|"]
     for r in overlap.iter_rows(named=True):
         L.append(f"| {r['pattern']} | {r['both']} | {r['baseline_only']} | {r['graph_only']} | {r['neither']} |")
+    return "\n".join(L) + "\n"
+
+
+def repeat_actor_table(test: pl.DataFrame, involved: pl.DataFrame, budget: float) -> pl.DataFrame:
+    """D-15 diagnostic. Split test rows by whether the sender or the receiver was involved in
+    laundering in the training window (labels of days 1-6 group the rows; they are never a
+    feature). Recall uses the global alert set (top `budget` of ALL test rows); PR-AUC ranks
+    rows within the group.
+
+    test needs: is_laundering, score_*, alert_*, from_bank, from_acct, to_bank, to_acct.
+    involved: columns nb, na (accounts), from neighbour.involved_accounts.
+    """
+    from .evaluate import SortedScores
+
+    inv = involved.select("nb", "na").with_columns(pl.lit(True).alias("flag"))
+    t = (test.join(inv.rename({"nb": "from_bank", "na": "from_acct", "flag": "src_known"}), on=["from_bank", "from_acct"], how="left")
+         .join(inv.rename({"nb": "to_bank", "na": "to_acct", "flag": "dst_known"}), on=["to_bank", "to_acct"], how="left")
+         .with_columns((pl.col("src_known").fill_null(False) | pl.col("dst_known").fill_null(False)).alias("known")))
+    rows = []
+    for known, name in ((True, "sender or receiver laundered in days 1–6"), (False, "neither endpoint laundered in days 1–6")):
+        g = t.filter(pl.col("known") == known)
+        y = g["is_laundering"].to_numpy()
+        pos = g.filter(pl.col("is_laundering") == 1)
+        row = {"group": name, "rows": g.height, "laundering": int(y.sum()),
+               "share_of_test_laundering": int(y.sum()) / max(int(t["is_laundering"].sum()), 1)}
+        for arm in ("baseline", "graph"):
+            row[f"ap_{arm}"] = SortedScores(g[f"score_{arm}"].to_numpy(), y).ap() if y.sum() else None
+            row[f"recall_{arm}"] = float(pos[f"alert_{arm}"].mean()) if pos.height else None
+        rows.append(row)
+    return pl.DataFrame(rows)
+
+
+def repeat_actor_markdown(table: pl.DataFrame, budget: float) -> str:
+    f = lambda v, p=False: "–" if v is None else (f"{v:.0%}" if p else f"{v:.3f}")  # noqa: E731
+    L = ["Rows grouped by whether the sender or the receiver sent or received laundering in the training "
+         f"window (days 1–6). Recall = share of the group's laundering inside the global top {budget:.1%} alert "
+         "set; PR-AUC ranks rows within the group.", "",
+         "| Group | Rows | Laundering (share of test laundering) | PR-AUC: transaction features | PR-AUC: + graph | Recall: transaction features | Recall: + graph |",
+         "|---|---|---|---|---|---|---|"]
+    for r in table.iter_rows(named=True):
+        L.append(f"| {r['group']} | {r['rows']:,} | {r['laundering']} ({r['share_of_test_laundering']:.0%}) | "
+                 f"{f(r['ap_baseline'])} | {f(r['ap_graph'])} | {f(r['recall_baseline'], True)} | {f(r['recall_graph'], True)} |")
     return "\n".join(L) + "\n"

@@ -193,6 +193,20 @@ laundering transaction; for sender and receiver.
 **Choice: B** · `experiments.random_split: [0.6, 0.2, 0.2]`
 **Reason:** _(to write)_
 
+## D-15 · Repeat-actor diagnostic (added after the first validation results)
+
+The first graph configuration reached validation PR-AUC 0.26 against 0.08 for the
+baseline. One explanation that is not leakage: laundering accounts in this simulator act on
+many days, so fine-grained graph features can work as a fingerprint of a known bad account.
+
+- **A. Add a diagnostic split.** Report the test results of both arms separately for rows
+  where the sender or receiver sent or received laundering in days 1–6, and for all other
+  rows. Labels of days 1–6 only group the rows; they are never a feature.
+- **B. Skip it.** State the fingerprint explanation as an untested hypothesis.
+
+**Choice: A** · `results/errors.md` ("Repeat actors")
+**Reason:** _(to write)_
+
 ## Defaults set by Claude (not chosen by me; listed so they can be challenged)
 
 - **Threads:** `model.num_threads: 8`. On this machine 16 threads ran 60× slower.
@@ -203,3 +217,16 @@ laundering transaction; for sender and receiver.
 - **Search space** (sampled once with the config seed): `num_leaves` {15, 31, 63, 127},
   `learning_rate` log-uniform 0.03–0.2, `min_child_samples` {20, 50, 100, 200, 500},
   `feature_fraction` and `bagging_fraction` uniform 0.5–1.0, `lambda_l2` log-uniform 0.001–10.
+
+## Process notes
+
+- **Code review (3 Dec 2026).** A reviewer agent read the full pipeline before the test
+  evaluation ran. Leakage code and metric code: no problems. Fixed: neighbour-feature
+  ranks now reported per named column; the search log and `metrics.json` are tied to the
+  predictions file by its cache key, so a config change cannot mix runs; error bars can no
+  longer stop the eval stage; one definition of the alert budget, ceil(0.5% × rows); the
+  leakage stage loads the saved graph model instead of fitting it again. Not fixed: the
+  cache key hashes the config, not the code. After a code change, run `make clean-cache`.
+- **Test-set exposure.** To measure score ties at the alert cut, the reviewer scored the
+  test rows once with the saved baseline model. Every decision above except D-15 was already
+  fixed by then, and D-15 was decided on validation numbers, so no choice depended on it.

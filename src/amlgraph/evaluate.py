@@ -11,7 +11,14 @@ sender account move together, D-09) only differ in how the weights are drawn.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
+
+
+def budget_rows(budget: float, n: float) -> int:
+    """Alert budget in rows: ceil(budget * n), robust to float error (0.3 * 10 -> 3)."""
+    return math.ceil(budget * n - 1e-9)
 
 
 class SortedScores:
@@ -45,7 +52,7 @@ class SortedScores:
         gtp = np.r_[0.0, np.cumsum(w * self.y)[self.group_end]]
         if gtp[-1] == 0:
             return float("nan")
-        k = budget * gw[-1]
+        k = budget_rows(budget, gw[-1])
         g = int(np.searchsorted(gw, k, side="right"))  # first group end beyond the budget
         if g >= len(gw):
             return 1.0

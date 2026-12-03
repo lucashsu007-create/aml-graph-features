@@ -86,7 +86,7 @@ def save_booster(bst: lgb.Booster, path) -> None:
 
 def importance(bst: lgb.Booster) -> pl.DataFrame:
     return pl.DataFrame({"feature": bst.feature_name(),
-                         "gain": bst.feature_importance("gain")}).sort("gain", descending=True)
+                         "gain": bst.feature_importance("gain")}).sort(["gain", "feature"], descending=[True, False])
 
 
 def dump_json(obj, path) -> None:

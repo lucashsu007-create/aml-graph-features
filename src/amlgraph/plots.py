@@ -63,7 +63,7 @@ def recall_bars(boot_txn: dict, boot_clu: dict, budget: float, path) -> None:
     cis = [rec["a_ci"], rec["b_ci"]]
     x = np.arange(2)
     ax1.bar(x, vals, width=0.5, color=[ARM_COLOR[a] for a in arms], edgecolor=SURFACE, linewidth=2)
-    ax1.errorbar(x, vals, yerr=np.array([[v - lo, hi - v] for v, (lo, hi) in zip(vals, cis)]).T,
+    ax1.errorbar(x, vals, yerr=np.clip(np.array([[v - lo, hi - v] for v, (lo, hi) in zip(vals, cis)]).T, 0, None),
                  fmt="none", ecolor=INK, elinewidth=1.2, capsize=4)
     for xi, v in zip(x, vals):
         ax1.text(xi, v / 2, f"{v:.1%}", ha="center", va="center", color="#ffffff", fontsize=10, fontweight="bold")

@@ -32,14 +32,32 @@ def stage_features(cfg: dict) -> None:
         print(summary(df))
 
 
+TRAIN_SECTIONS = ("split", "features", "graph", "model")
+
+
+def train_paths(cfg: dict) -> dict:
+    """Every artefact of the train stage carries the same cache key, so eval and leakage can
+    never mix the predictions of one config with the search log of another."""
+    from amlgraph.config import stage_path
+
+    preds = stage_path(cfg, "preds", *TRAIN_SECTIONS)
+    key = preds.stem.split("-", 1)[1]
+    return {"preds": preds, "key": key,
+            "search_log": preds.with_name(f"search_log-{key}.csv"),
+            "model": {arm: preds.with_name(f"model-{arm}-{key}.txt") for arm in ("baseline", "graph")}}
+
+
 def stage_train(cfg: dict) -> None:
+    import shutil
+
     import polars as pl
 
-    from amlgraph.config import cfg_path, stage_path
+    from amlgraph.config import cfg_path
     from amlgraph.features import build_features
     from amlgraph.model import arm_features, importance, predict, save_booster, search
 
-    out = stage_path(cfg, "preds", "split", "features", "graph", "model")
+    paths = train_paths(cfg)
+    out = paths["preds"]
     if out.exists():
         print(f"cached: {out.name}")
         return
@@ -50,9 +68,10 @@ def stage_train(cfg: dict) -> None:
         bst, log = search(df, cfg, cols, arm, log=lambda s: print(s, flush=True))
         logs.append(log)
         ev = ev.with_columns(pl.Series(f"score_{arm}", predict(bst, df.filter(pl.col("split").is_in(["val", "test"])), cols)))
-        save_booster(bst, out.with_name(f"model-{arm}-{out.stem.split('-', 1)[1]}.txt"))
+        save_booster(bst, paths["model"][arm])
         importance(bst).write_csv(cfg_path(cfg, "results") / f"importance_{arm}.csv")
-    pl.concat(logs).write_csv(cfg_path(cfg, "results") / "search_log.csv")
+    pl.concat(logs).write_csv(paths["search_log"])
+    shutil.copy(paths["search_log"], cfg_path(cfg, "results") / "search_log.csv")  # for display
     ev.write_parquet(out)
 
 
@@ -60,9 +79,7 @@ def best_configs(cfg: dict) -> dict:
     """Chosen configuration of each arm, read back from the search log."""
     import polars as pl
 
-    from amlgraph.config import cfg_path
-
-    log = pl.read_csv(cfg_path(cfg, "results") / "search_log.csv")
+    log = pl.read_csv(train_paths(cfg)["search_log"])
     keys = ["num_leaves", "learning_rate", "min_child_samples", "feature_fraction", "bagging_fraction", "lambda_l2"]
     out = {}
     for arm in ("baseline", "graph"):
@@ -75,15 +92,16 @@ def stage_eval(cfg: dict) -> None:
     import numpy as np
     import polars as pl
 
-    from amlgraph.config import cfg_path, stage_path
-    from amlgraph.evaluate import SortedScores, paired_bootstrap
+    from amlgraph.config import cfg_path
+    from amlgraph.evaluate import SortedScores, budget_rows, paired_bootstrap
     from amlgraph.features import build_features
     from amlgraph.model import arm_features, dump_json, fit_one, predict
     from amlgraph.plots import pr_curves, recall_bars
 
     res_dir, fig_dir = cfg_path(cfg, "results"), cfg_path(cfg, "figures")
     budget, n_boot, seed = cfg["eval"]["alert_budget"], cfg["eval"]["n_bootstrap"], cfg["seed"]
-    preds = pl.read_parquet(stage_path(cfg, "preds", "split", "features", "graph", "model"))
+    preds_path = train_paths(cfg)["preds"]
+    preds = pl.read_parquet(preds_path)
     df = build_features(cfg)
     test = preds.filter(pl.col("split") == "test").join(
         df.select("txn_id", "from_bank", "from_acct"), on="txn_id").sort("txn_id")
@@ -116,22 +134,22 @@ def stage_eval(cfg: dict) -> None:
     gaps = gaps.with_columns((pl.col("test_ap_graph") - pl.col("test_ap_baseline")).alias("ap_gap"),
                              (pl.col("test_recall_graph") - pl.col("test_recall_baseline")).alias("recall_gap"))
 
+    metrics = {"test_rows": int(len(y)), "test_positives": int(y.sum()), "alert_budget": budget,
+               "alerts": budget_rows(budget, len(y)), "n_bootstrap": n_boot,
+               "bootstrap_transactions": boot_txn, "bootstrap_sender_clusters": boot_clu,
+               "chosen_configs": chosen, "seed_gaps": gaps.to_dicts(), "preds_file": preds_path.name}
+    dump_json(metrics, res_dir / "metrics.json")
+    (res_dir / "results.md").write_text(results_table(metrics))
     # figures
     budget_points = {}
     for arm, s in (("baseline", sb), ("graph", sg)):
-        k = int(np.ceil(budget * len(s)))
+        k = budget_rows(budget, len(s))
         top = np.argsort(-s, kind="stable")[:k]
         budget_points[arm] = (y[top].sum() / y.sum(), y[top].mean())
     pr_curves(y, {"baseline": sb, "graph": sg}, budget_points,
               {"baseline": boot_txn["ap"]["a"], "graph": boot_txn["ap"]["b"]}, fig_dir / "pr_curves.png")
     recall_bars(boot_txn, boot_clu, budget, fig_dir / "recall_at_budget.png")
 
-    metrics = {"test_rows": int(len(y)), "test_positives": int(y.sum()), "alert_budget": budget,
-               "alerts": int(np.ceil(budget * len(y))), "n_bootstrap": n_boot,
-               "bootstrap_transactions": boot_txn, "bootstrap_sender_clusters": boot_clu,
-               "chosen_configs": chosen, "seed_gaps": gaps.to_dicts()}
-    dump_json(metrics, res_dir / "metrics.json")
-    (res_dir / "results.md").write_text(results_table(metrics))
     print(results_table(metrics))
 
 
@@ -164,7 +182,7 @@ def stage_leakage(cfg: dict) -> None:
 
     import polars as pl
 
-    from amlgraph.config import cfg_path, stage_path
+    from amlgraph.config import cfg_path
     from amlgraph.experiments import (exp_all_days_graph, exp_neighbour, exp_random_split,
                                       neighbour_fit_rows_ap_reference)
     from amlgraph.model import dump_json
@@ -172,7 +190,11 @@ def stage_leakage(cfg: dict) -> None:
     res_dir = cfg_path(cfg, "results")
     chosen = best_configs(cfg)
     metrics = json.loads((res_dir / "metrics.json").read_text())
-    preds = pl.read_parquet(stage_path(cfg, "preds", "split", "features", "graph", "model"))
+    paths = train_paths(cfg)
+    if metrics.get("preds_file") != paths["preds"].name:
+        raise RuntimeError(f"results/metrics.json belongs to {metrics.get('preds_file')}, not "
+                           f"{paths['preds'].name}: run `run.py eval` first")
+    preds = pl.read_parquet(paths["preds"])
     ref = preds.filter(pl.col("split") == "test").sort("txn_id")["score_graph"].to_numpy()
     log = lambda s: print(s, flush=True)  # noqa: E731
 
@@ -180,7 +202,7 @@ def stage_leakage(cfg: dict) -> None:
     rows += exp_all_days_graph(cfg, chosen, ref, log)
     nbr_rows, imps = exp_neighbour(cfg, chosen, ref, log)
     rows += nbr_rows
-    ref_fit_ap = neighbour_fit_rows_ap_reference(cfg, chosen)
+    ref_fit_ap = neighbour_fit_rows_ap_reference(cfg, paths["model"]["graph"])
     for v, imp in imps.items():
         imp.write_csv(res_dir / f"importance_graph_plus_neighbour_{v}.csv")
     out = {"rows": rows, "time_split": metrics["bootstrap_transactions"], "graph_fit_rows_ap": ref_fit_ap}
@@ -193,7 +215,7 @@ def leakage_table(out: dict, budget: float) -> str:
     t = out["time_split"]
     by = {(r["experiment"], r["arm"]): r for r in out["rows"]}
     f = lambda v, c: f"{v:.3f} {_ci(c)}"  # noqa: E731
-    L = [f"### 1 · Random split vs time split\n",
+    L = ["### 1 · Random split vs time split\n",
          "| Split | Arm | PR-AUC | Recall at top 0.5% |", "|---|---|---|---|",
          f"| time (days 9–10) | transaction features | {f(t['ap']['a'], t['ap']['a_ci'])} | {f(t['rec']['a'], t['rec']['a_ci'])} |",
          f"| time (days 9–10) | + graph features | {f(t['ap']['b'], t['ap']['b_ci'])} | {f(t['rec']['b'], t['rec']['b_ci'])} |"]
@@ -222,13 +244,16 @@ def leakage_table(out: dict, budget: float) -> str:
 def stage_errors(cfg: dict) -> None:
     import polars as pl
 
-    from amlgraph.config import cfg_path, stage_path
+    from amlgraph.config import cfg_path
     from amlgraph.data import load_transactions
-    from amlgraph.errors import alert_flags, errors_markdown, pattern_table
+    from amlgraph.errors import (alert_flags, errors_markdown, pattern_table, repeat_actor_markdown,
+                                 repeat_actor_table)
+    from amlgraph.features import build_features
+    from amlgraph.neighbour import involved_accounts
     from amlgraph.patterns import load_patterns
 
     budget = cfg["eval"]["alert_budget"]
-    preds = pl.read_parquet(stage_path(cfg, "preds", "split", "features", "graph", "model"))
+    preds = pl.read_parquet(train_paths(cfg)["preds"])
     test = preds.filter(pl.col("split") == "test").sort("txn_id")
     test = test.with_columns(
         pl.Series("alert_baseline", alert_flags(test["score_baseline"].to_numpy(), budget)),
@@ -237,14 +262,16 @@ def stage_errors(cfg: dict) -> None:
     table, overlap = pattern_table(test, load_transactions(cfg), pat, cfg["patterns"]["join_key"])
     table.write_csv(cfg_path(cfg, "results") / "errors_by_pattern.csv")
     md = errors_markdown(table, overlap, budget)
+
+    # D-15: repeat actors vs the rest
+    df = build_features(cfg)
+    train_window = df.filter(pl.col("split") == "train")
+    test_keys = test.join(df.select("txn_id", "from_bank", "from_acct", "to_bank", "to_acct"), on="txn_id")
+    rep = repeat_actor_table(test_keys, involved_accounts(train_window), budget)
+    rep.write_csv(cfg_path(cfg, "results") / "repeat_actors.csv")
+    md += "\n### Repeat actors (D-15)\n\n" + repeat_actor_markdown(rep, budget)
     (cfg_path(cfg, "results") / "errors.md").write_text(md)
     print(md)
-
-
-def stage_all(cfg: dict) -> None:
-    for name in ("data", "features", "train", "eval", "leakage", "errors"):
-        print(f"== {name}", flush=True)
-        STAGES[name](cfg)
 
 
 STAGES = {

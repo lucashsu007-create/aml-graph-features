@@ -86,7 +86,7 @@ def exp_neighbour(cfg: dict, chosen: dict, ref_score: np.ndarray, log=print) -> 
         b = paired_bootstrap(y, ref_score, s, budget, n_boot, seed)
         imp = importance(bst).with_row_index("rank", offset=1)
         imps[variant] = imp
-        nbr_rank = imp.filter(pl.col("feature").is_in(NBR_COLS))["rank"].to_list()
+        nbr_rank = [imp.filter(pl.col("feature") == c)["rank"].item() for c in NBR_COLS]  # [src, dst]
         log(f"[exp3 neighbour {variant}] AP {b['ap']['b']:.3f} vs {b['ap']['a']:.3f}; fit-rows AP {in_sample['ap']:.3f}")
         out.append({"experiment": f"neighbour_{variant}", "arm": "graph", "ap": b["ap"]["b"], "recall": b["rec"]["b"],
                     "ap_ci": b["ap"]["b_ci"], "recall_ci": b["rec"]["b_ci"],
@@ -96,12 +96,14 @@ def exp_neighbour(cfg: dict, chosen: dict, ref_score: np.ndarray, log=print) -> 
     return out, imps
 
 
-def neighbour_fit_rows_ap_reference(cfg: dict, chosen: dict) -> float:
-    """In-sample AP of the plain graph arm on its fit rows (to compare the leak against)."""
-    params = {k: v for k, v in chosen["graph"].items() if k not in ("config", "val_ap")}
+def neighbour_fit_rows_ap_reference(cfg: dict, model_file) -> float:
+    """In-sample AP of the reported graph-arm model on its fit rows (to compare the leak against)."""
+    import lightgbm as lgb
+
+    bst = lgb.Booster(model_file=str(model_file))  # saved at its best iteration
     df = build_features(cfg)
     cols = arm_features(cfg)["graph"]
-    _, _, bst = _graph_arm_scores(df, cols, params, cfg)
+    assert bst.feature_name() == cols, "saved model does not match the graph-arm features"
     fit = df.filter(pl.col("fit"))
     return _metrics(fit["is_laundering"].to_numpy(), predict(bst, fit, cols), cfg["eval"]["alert_budget"])["ap"]
 
