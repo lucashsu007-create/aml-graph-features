@@ -1,0 +1,59 @@
+# Confirmation run on LI-Small (REVIEW.md rule 3): same pipeline and settings as config.yaml;
+# only the input files and the output folders differ. Run: python run.py <stage> --config config-li-small.yaml
+# Comments below that quote HI-Small counts describe config.yaml decisions, not this dataset.
+# Single source of truth for the pipeline. Every methodological choice here has an
+# entry in DECISIONS.md (D-xx). Changing a value changes the cache key of every stage
+# that reads it, so stale intermediate files are never reused.
+
+seed: 20261202
+
+paths:
+  raw: data/raw
+  interim: data/interim-li-small
+  results: results/li-small
+  figures: figures/li-small
+
+data:
+  kaggle_dataset: ealtman2019/ibm-transactions-for-anti-money-laundering-aml
+  trans_file: LI-Small_Trans.csv
+  patterns_file: LI-Small_Patterns.txt
+
+split:
+  # Day 1 = first calendar date in the data (00:00 boundaries).
+  train_days: [1, 6]
+  val_days: [7, 8]
+  test_days: [9, 10]
+  after_last: drop # D-05: days 11-18 (1,108 rows, 59% laundering) are dropped
+  fit_first_day: 2 # D-14: day 1 builds graph history only; both arms fit on days 2-6
+
+features:
+  amount_unit: usd # D-02: amounts converted to USD with rates from train-window rows
+  weekday: weekend # D-06: is_weekend flag instead of weekday 0-6
+
+graph:
+  mode: point_in_time # D-01: a train row on day d uses the graph of days 1..d-1;
+  #                     validation and test rows use the graph of the whole train window
+  self_loops: keep # D-08a
+  pagerank_weight: count # D-08b
+  scale_counts: per_day # D-08c: count features divided by the number of history days
+
+patterns:
+  join_key: exact # D-07: exact and loose keys both match 3,209/3,209 rows
+
+model:
+  imbalance: none # D-03: no reweighting, no downsampling
+  n_configs: 20 # D-04: random search, the same sampled configs for both arms
+  early_stopping_rounds: 100
+  max_rounds: 3000
+  num_threads: 8 # 16 threads on this 16-logical-CPU WSL machine is 60x slower (2.7 s vs 45 ms per round)
+  n_seeds: 3 # D-10: chosen config of each arm refit with 3 seeds, spread reported
+
+eval:
+  alert_budget: 0.005 # top 0.5% of test transactions
+  n_bootstrap: 1000
+  bootstrap_units: [transactions, sender_accounts] # D-09: report both
+
+experiments:
+  random_split: [0.6, 0.2, 0.2] # leakage exp 1: random split of days 1-10, both arms (D-12)
+  neighbour_variants: [naive, honest] # leakage exp 3 (D-11)
+  # every experiment reuses the configuration each arm chose in the main search

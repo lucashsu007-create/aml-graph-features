@@ -238,3 +238,8 @@ many days, so fine-grained graph features can work as a fingerprint of a known b
   with a fixed seed and thread count). Baseline: 0.080634 at 280 rounds, as logged. The first
   run's log is `logs/train-run1.log` (not committed); the checkpoint is
   `data/interim/search_ckpt-*.jsonl`.
+- **Independent reproduction (3 Dec 2026).** The results committed in `5777cb9` came from a
+  run in another session. On this PC, after the restart, the resumed search, `eval`,
+  `leakage` and `errors` reproduced every result file and both figures byte for byte. The
+  only difference was the format of `search_log.csv` (checkpoint rows from the log are
+  rounded to 4 decimals); the committed full-precision log is kept.
