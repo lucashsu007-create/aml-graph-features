@@ -14,8 +14,8 @@ from 39% to 58% (+18.7 points, 95% CI +15.8 to +21.7).
   accounts already seen laundering (0.362 → 0.418). The features do more than recognise
   known launderers.
 - Over half of the net gain (97 of 179 more laundering transactions caught) is laundering
-  outside the 8 listed pattern types. Stacks and cycles, which need longer paths, are the
-  only listed patterns with no gain per laundering attempt.
+  outside the 8 listed pattern types. Stacks and cycles are the only listed patterns with
+  no gain per laundering attempt (a possible reason, not tested: both are multi-hop chains).
 - Two leaks this design avoids would have overstated the result: a graph built on all ten
   days gives PR-AUC 0.476, and a random split nearly doubles the PR-AUC gap between the arms.
 <!-- summary:end -->
@@ -141,8 +141,10 @@ leak is the only change.
   alerts 40 that the graph arm misses. 99 of the 219 are UNLISTED, where transaction
   features alone find almost nothing.
 - Per laundering attempt (caught if any of its test-day transactions is alerted), every
-  listed pattern gains except stacks (86% for both arms) and cycles (73% for both). These
-  are the patterns that need paths longer than one hop (see Limitations).
+  listed pattern gains except stacks (86% for both arms) and cycles (73% for both). A
+  possible reason, not tested here: both are chains of several hops, and the features
+  describe one hop. Scatter-gather also has two-hop paths and does gain, so this is a
+  hypothesis, not a finding. The counts are small (22 attempts each).
 
 **Repeat actors (D-15).** Test rows split by whether the sender or the receiver sent or
 received laundering in days 1–6. These labels only group the rows; they are never a feature.
@@ -171,7 +173,7 @@ not work mainly as a fingerprint of known bad accounts.
   scaling fixes degree and amounts, but distinct counterparties and triangles still shrink
   per day as history grows.
 - **Hand-made graph features, no GNN.** The features see one hop (plus triangles and
-  PageRank). Patterns that need longer paths (stacks, cycles) are only partly visible.
+  PageRank). Structure that only shows over several hops is at most partly visible.
 - **Labels with no delay.** The point-in-time neighbour-label feature assumes that the labels
   of yesterday are known today. Real investigations take weeks.
 - **Search budget.** 20 configurations; several graph-arm configurations used all 3,000
@@ -206,6 +208,11 @@ bootstrap. Intermediate parquet files are cached under `data/interim/` with a ha
 config sections they depend on. On a 16-thread WSL2 laptop: features ≈ 15 s, the search
 ≈ 50 min, evaluation and experiments ≈ 25 min, peak memory ≈ 5 GB. Set
 `model.num_threads` to your number of physical cores (more threads made LightGBM 60× slower here).
+
+## License
+
+Code: [MIT](LICENSE). The data is not in this repo; it stays under the IBM dataset's
+CDLA-Sharing 1.0 license.
 
 ## Layout
 
