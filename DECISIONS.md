@@ -1,8 +1,12 @@
 # Decisions
 
 Every methodological choice in this project: the options that were on the table, the
-option I chose, and why. The options were proposed during planning; the choice and the
-reason are mine. Each choice maps to a key in `config.yaml`.
+option chosen, and why. Each choice maps to a key in `config.yaml`.
+
+For **v1** (git tag `v1-ai`) an AI assistant proposed the options for each decision with a
+recommendation, and I accepted the recommendation every time except D-08a, without writing
+a reason of my own. Those entries say so. My review of v1, and every change for v2 with my
+reasons, are in [REVIEW.md](REVIEW.md).
 
 ---
 
@@ -21,7 +25,7 @@ The question is what the *training* rows see.
   Clean, but about half of the training rows and positives are lost.
 
 **Choice: B** · `graph.mode: point_in_time`
-**Reason:** _(to write)_
+**Reason:** AI recommendation, accepted for v1.
 
 ## D-02 · Amount units
 
@@ -33,7 +37,7 @@ Affects `log_amount` and the amount-weighted degree.
   received/paid over cross-currency transactions in days 1–6 only.
 
 **Choice: B** · `features.amount_unit: usd`
-**Reason:** _(to write)_
+**Reason:** AI recommendation, accepted for v1.
 
 ## D-03 · Class imbalance (~0.1% positives)
 
@@ -45,7 +49,7 @@ Affects `log_amount` and the amount-weighted degree.
   information is lost.
 
 **Choice: A** · `model.imbalance: none`
-**Reason:** _(to write)_
+**Reason:** AI recommendation, accepted for v1.
 
 ## D-04 · Hyperparameter search (same budget for both arms)
 
@@ -58,7 +62,7 @@ Affects `log_amount` and the amount-weighted degree.
   different configurations, and it adds a dependency and time.
 
 **Choice: B** · `model.n_configs: 20`
-**Reason:** _(to write)_
+**Reason:** AI recommendation, accepted for v1.
 
 ## D-05 · Transactions after day 10
 
@@ -71,7 +75,7 @@ about 0.1%). See `results/data_profile.md`.
   with almost no normal traffic around them, which inflates test recall and PR-AUC.
 
 **Choice: A** · `split.after_last: drop` → test = days 9–10, 862,792 rows, 956 laundering.
-**Reason:** _(to write)_
+**Reason:** AI recommendation, accepted for v1.
 
 ## D-06 · Weekday feature
 
@@ -85,7 +89,7 @@ weekend days and 0.03–0.11% on weekdays. Test = Fri + Sat.
 - **C. Drop it.** Most conservative; no feature for the Fri → Sat change in base rate.
 
 **Choice: B** · `features.weekday: weekend`
-**Reason:** _(to write)_
+**Reason:** AI recommendation, accepted for v1.
 
 ## D-07 · Join key for the patterns file
 
@@ -97,6 +101,7 @@ Both keys match 3,209 of 3,209 pattern rows, with no double matches, so the choi
 effect. The other 1,968 laundering rows are in no listed pattern ("UNLISTED").
 
 **Choice: A** · `patterns.join_key: exact`
+**Reason:** AI recommendation, accepted for v1; both keys give the same result.
 
 ## D-08 · Graph feature specification
 
@@ -117,7 +122,7 @@ Fixed, because they change little for a tree model:
 
 **Choice: B** · `graph.self_loops: keep` (triangles still ignore self-loops; an account
 with a self-transfer counts itself once among its counterparties).
-**Reason:** _(to write)_
+**Reason:** my own choice for v1; the AI recommended A (drop). No written reason.
 
 ### D-08b · PageRank edge weight
 - **A. Transaction count** between the two accounts.
@@ -125,7 +130,7 @@ with a self-transfer counts itself once among its counterparties).
 - **C. USD amount** (a few large payments decide the scores).
 
 **Choice: A** · `graph.pagerank_weight: count`
-**Reason:** _(to write)_
+**Reason:** AI recommendation, accepted for v1.
 
 ### D-08c · Scale of count features
 A training row on day d sees d−1 days of history (1–5); validation and test rows see 6.
@@ -135,7 +140,7 @@ A training row on day d sees d−1 days of history (1–5); validation and test 
   trees cannot extrapolate.
 
 **Choice: A** · `graph.scale_counts: per_day`
-**Reason:** _(to write)_
+**Reason:** AI recommendation, accepted for v1.
 
 ## D-14 · Day 1 rows under point-in-time features
 
@@ -147,7 +152,7 @@ Day 1 rows have no history (every account is "unseen"); day 1 is also unusual (1
 - **B. Keep day 1.** 13% more positives, but "unseen" then also means "day 1".
 
 **Choice: A** · `split.fit_first_day: 2`
-**Reason:** _(to write)_
+**Reason:** AI recommendation, accepted for v1.
 
 ## D-09 · Bootstrap resampling unit
 
@@ -158,7 +163,7 @@ Test = 862,792 rows, 956 laundering. Rows of one pattern or one account are not 
 - **C. Report both.** A is the headline, B the robustness check.
 
 **Choice: C** · `eval.bootstrap_units: [transactions, sender_accounts]`
-**Reason:** _(to write)_
+**Reason:** AI recommendation, accepted for v1.
 
 ## D-10 · Training seeds
 
@@ -169,7 +174,7 @@ test-set noise.
 - **B. Three seeds.** Refit each arm's chosen configuration with 3 seeds; report the gap per seed.
 
 **Choice: B** · `model.n_seeds: 3` (the headline uses the config seed)
-**Reason:** _(to write)_
+**Reason:** AI recommendation, accepted for v1.
 
 ## D-11 · Neighbour-label feature variants (leakage experiment 3)
 
@@ -182,7 +187,7 @@ laundering transaction; for sender and receiver.
   Shows the leak and whether a correct version still helps.
 
 **Choice: B** · `experiments.neighbour_variants: [naive, honest]`
-**Reason:** _(to write)_
+**Reason:** AI recommendation, accepted for v1.
 
 ## D-12 · Scope of the random-split experiment (leakage experiment 1)
 
@@ -191,7 +196,7 @@ laundering transaction; for sender and receiver.
   split inflates each arm and the gap.
 
 **Choice: B** · `experiments.random_split: [0.6, 0.2, 0.2]`
-**Reason:** _(to write)_
+**Reason:** AI recommendation, accepted for v1.
 
 ## D-15 · Repeat-actor diagnostic (added after the first validation results)
 
@@ -205,7 +210,7 @@ many days, so fine-grained graph features can work as a fingerprint of a known b
 - **B. Skip it.** State the fingerprint explanation as an untested hypothesis.
 
 **Choice: A** · `results/errors.md` ("Repeat actors")
-**Reason:** _(to write)_
+**Reason:** AI recommendation, accepted for v1.
 
 ## Defaults set by Claude (not chosen by me; listed so they can be challenged)
 
