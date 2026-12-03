@@ -230,3 +230,11 @@ many days, so fine-grained graph features can work as a fingerprint of a known b
 - **Test-set exposure.** To measure score ties at the alert cut, the reviewer scored the
   test rows once with the saved baseline model. Every decision above except D-15 was already
   fixed by then, and D-15 was decided on validation numbers, so no choice depended on it.
+- **Search resumed after a machine restart.** The PC restarted while the graph arm was on
+  configuration 17 of 20. The 37 finished configurations were read back from the search log
+  into a checkpoint; only graph configurations 17–19 were run again. The chosen
+  configuration of each arm was then fit again, and the code asserts that this fit
+  reproduces the recorded validation PR-AUC and best iteration (LightGBM is deterministic
+  with a fixed seed and thread count). Baseline: 0.080634 at 280 rounds, as logged. The first
+  run's log is `logs/train-run1.log` (not committed); the checkpoint is
+  `data/interim/search_ckpt-*.jsonl`.

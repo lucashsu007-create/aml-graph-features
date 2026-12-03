@@ -60,20 +60,52 @@ def fit_one(train: pl.DataFrame, val: pl.DataFrame, cols: list[str], params: dic
                      callbacks=[lgb.early_stopping(m["early_stopping_rounds"], verbose=False)])
 
 
-def search(df: pl.DataFrame, cfg: dict, cols: list[str], arm: str, log=print) -> tuple[lgb.Booster, pl.DataFrame]:
-    """Random search for one arm. Returns the best booster and the search log."""
+def search(df: pl.DataFrame, cfg: dict, cols: list[str], arm: str, ckpt=None,
+           log=print) -> tuple[lgb.Booster, pl.DataFrame]:
+    """Random search for one arm. Returns the best booster and the search log.
+
+    ckpt: optional JSON-lines file. Each finished config is appended, and configs already in
+    the file are skipped, so a stopped search can resume. If the best config came from the
+    file, it is fit again and must reproduce the recorded validation AP and best iteration
+    (LightGBM is deterministic here); otherwise the run stops with an error.
+    """
     train, val = df.filter(pl.col("fit")), df.filter(pl.col("split") == "val")
-    rows, best, best_ap = [], None, -1.0
-    for i, params in enumerate(sample_configs(cfg["model"]["n_configs"], cfg["seed"])):
+    configs = sample_configs(cfg["model"]["n_configs"], cfg["seed"])
+    done = {}
+    if ckpt is not None and ckpt.exists():
+        for line in ckpt.read_text().splitlines():
+            r = json.loads(line)
+            if r["arm"] == arm:
+                done[r["config"]] = r
+    rows, boosters = [], {}
+    for i, params in enumerate(configs):
+        if i in done:
+            rows.append(done[i])
+            log(f"[{arm}] config {i:2d}: val AP {done[i]['val_ap']:.4f}  (checkpoint)")
+            continue
         t0 = time.time()
         bst = fit_one(train, val, cols, params, cfg, cfg["seed"])
         ap = float(bst.best_score["val"]["average_precision"])
-        rows.append({"arm": arm, "config": i, **params, "best_iter": bst.best_iteration,
-                     "val_ap": ap, "seconds": round(time.time() - t0, 1)})
+        row = {"arm": arm, "config": i, **params, "best_iter": bst.best_iteration,
+               "val_ap": ap, "seconds": round(time.time() - t0, 1), "source": "run"}
+        rows.append(row)
+        boosters[i] = bst
+        if ckpt is not None:
+            with open(ckpt, "a") as f:
+                f.write(json.dumps(row) + "\n")
         log(f"[{arm}] config {i:2d}: val AP {ap:.4f}  iters {bst.best_iteration:4d}  {time.time() - t0:5.0f}s")
-        if ap > best_ap:
-            best, best_ap = bst, ap
-    return best, pl.DataFrame(rows)
+    best_i = max(range(len(rows)), key=lambda j: (rows[j]["val_ap"], -rows[j]["config"]))
+    if best_i not in boosters:
+        bst = fit_one(train, val, cols, configs[best_i], cfg, cfg["seed"])
+        ap = float(bst.best_score["val"]["average_precision"])
+        rec = rows[best_i]
+        if abs(ap - rec["val_ap"]) > 5e-5 or bst.best_iteration != rec["best_iter"]:
+            raise RuntimeError(f"[{arm}] refit of config {best_i} gives val AP {ap:.6f} / iter "
+                               f"{bst.best_iteration}, checkpoint says {rec['val_ap']} / {rec['best_iter']}")
+        log(f"[{arm}] config {best_i:2d} refit reproduces the checkpoint: val AP {ap:.6f}, iters {bst.best_iteration}")
+        rows[best_i] = {**rec, "val_ap": ap}
+        boosters[best_i] = bst
+    return boosters[best_i], pl.DataFrame(rows)
 
 
 def predict(bst: lgb.Booster, df: pl.DataFrame, cols: list[str]) -> np.ndarray:

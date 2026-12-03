@@ -44,6 +44,7 @@ def train_paths(cfg: dict) -> dict:
     key = preds.stem.split("-", 1)[1]
     return {"preds": preds, "key": key,
             "search_log": preds.with_name(f"search_log-{key}.csv"),
+            "ckpt": preds.with_name(f"search_ckpt-{key}.jsonl"),
             "model": {arm: preds.with_name(f"model-{arm}-{key}.txt") for arm in ("baseline", "graph")}}
 
 
@@ -65,7 +66,7 @@ def stage_train(cfg: dict) -> None:
     ev = df.filter(pl.col("split").is_in(["val", "test"])).select("txn_id", "split", "is_laundering")
     logs = []
     for arm, cols in arm_features(cfg).items():
-        bst, log = search(df, cfg, cols, arm, log=lambda s: print(s, flush=True))
+        bst, log = search(df, cfg, cols, arm, ckpt=paths["ckpt"], log=lambda s: print(s, flush=True))
         logs.append(log)
         ev = ev.with_columns(pl.Series(f"score_{arm}", predict(bst, df.filter(pl.col("split").is_in(["val", "test"])), cols)))
         save_booster(bst, paths["model"][arm])
