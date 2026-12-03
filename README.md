@@ -4,6 +4,20 @@ A small, time-split study on the IBM synthetic anti-money-laundering data (HI-Sm
 built for an application to ING's *Graph Modeling in Transaction Monitoring* internship.
 
 <!-- summary:begin -->
+**Yes, on this synthetic data.** On two later test days, adding graph features to a
+LightGBM model raises PR-AUC from 0.092 to 0.253 and recall at a top-0.5% alert budget
+from 39% to 58% (+18.7 points, 95% CI +15.8 to +21.7).
+
+- The gain holds when the bootstrap resamples sender accounts instead of transactions, and
+  for each of three training seeds (PR-AUC gap +0.140 to +0.170).
+- It is larger where neither account had laundered before (PR-AUC 0.060 → 0.201) than for
+  accounts already seen laundering (0.362 → 0.418). The features do more than recognise
+  known launderers.
+- Over half of the net gain (97 of 179 more laundering transactions caught) is laundering
+  outside the 8 listed pattern types. Stacks and cycles, which need longer paths, are the
+  only listed patterns with no gain per laundering attempt.
+- Two leaks this design avoids would have overstated the result: a graph built on all ten
+  days gives PR-AUC 0.476, and a random split nearly doubles the PR-AUC gap between the arms.
 <!-- summary:end -->
 
 ## Question
@@ -56,6 +70,91 @@ Full profile: [`results/data_profile.md`](results/data_profile.md).
 Every choice, its alternatives and its reason: [DECISIONS.md](DECISIONS.md).
 
 <!-- results:begin -->
+## Results
+
+Test = days 9–10: 862,792 transactions, 956 laundering. Alert budget = top 0.5% = 4,314
+alerts. 95% CIs from 1,000 paired bootstrap resamples. Full tables:
+[`results/results.md`](results/results.md), [`results/leakage.md`](results/leakage.md),
+[`results/errors.md`](results/errors.md).
+
+### Main result
+
+| Metric | Transaction features | + Graph features | Difference | CI of difference: transactions | CI of difference: sender accounts |
+|---|---|---|---|---|---|
+| PR-AUC (average precision) | 0.092 [0.077, 0.111] | 0.253 [0.223, 0.286] | +0.162 | [0.135, 0.188] | [0.127, 0.194] |
+| Recall at top 0.5% | 0.394 [0.365, 0.425] | 0.582 [0.550, 0.611] | +0.187 | [0.158, 0.217] | [0.151, 0.221] |
+
+- At the alert budget the graph arm catches 556 of the 956 laundering transactions, against
+  377. Of its alerts, 12.9% are laundering, against 8.7%.
+- Refit with two more seeds, the gap stays: PR-AUC +0.162, +0.170, +0.140; recall +0.187,
+  +0.215, +0.190.
+- On validation, 19 of the 20 graph configurations beat the best baseline configuration
+  (PR-AUC 0.081). Each arm's configuration was chosen on validation, so validation
+  numbers are optimistic: the graph arm drops from 0.376 on validation to 0.253 on test,
+  the baseline does not (0.081 → 0.092).
+
+![Precision–recall curves on the test days](figures/pr_curves.png)
+
+![Recall at the top-0.5% alert budget, with the paired difference](figures/recall_at_budget.png)
+
+### Leakage checks
+
+Each experiment re-runs an arm with its chosen configuration from the main search, so the
+leak is the only change.
+
+| Graph arm, test days 9–10 | PR-AUC | Recall at top 0.5% | PR-AUC difference vs reported |
+|---|---|---|---|
+| reported: point-in-time graph, no neighbour labels | 0.253 | 0.582 | – |
+| graph built on all 10 days | 0.476 | 0.683 | +0.222 [0.194, 0.249] |
+| + naive neighbour-label feature | 0.048 | 0.169 | −0.205 [−0.236, −0.177] |
+| + point-in-time neighbour-label feature | 0.312 | 0.597 | +0.058 [0.039, 0.077] |
+
+1. **Random split (D-12).** On a random 60/20/20 split of days 1–10, the gap between the
+   arms is +0.306 PR-AUC (0.063 → 0.369), against +0.162 on the time split. The random test
+   set has a lower base rate (0.091% against 0.111%), so compare the gaps, not the levels.
+   Recall at the budget is not inflated: 0.350 and 0.556, against 0.394 and 0.582.
+2. **Graph on all 10 days.** A graph that also sees the validation and test days raises
+   PR-AUC by 0.222 and recall by 0.101. This is the error a graph built over the whole data
+   period would add.
+3. **Neighbour-label feature (D-11).** In the naive version a training row's own label
+   enters its feature. The feature then ranks first by gain (receiver) and third (sender),
+   and test PR-AUC falls to 0.048. The point-in-time version adds +0.058 PR-AUC; its recall
+   gain (+0.016, CI [−0.007, +0.037]) is not significant. Neither version is in the
+   reported model.
+
+### Where the gain comes from
+
+| Pattern | Test laundering | Recall: transaction features | Recall: + graph |
+|---|---|---|---|
+| UNLISTED (in no listed pattern) | 371 | 4% | 30% |
+| GATHER-SCATTER | 127 | 56% | 76% |
+| SCATTER-GATHER | 110 | 65% | 79% |
+| STACK | 84 | 68% | 77% |
+| FAN-OUT | 65 | 68% | 77% |
+| FAN-IN | 57 | 60% | 79% |
+| CYCLE | 55 | 65% | 67% |
+| BIPARTITE | 44 | 52% | 64% |
+| RANDOM | 43 | 58% | 79% |
+| **All laundering** | **956** | **39%** | **58%** |
+
+- The graph arm alerts 219 laundering transactions that the baseline misses; the baseline
+  alerts 40 that the graph arm misses. 99 of the 219 are UNLISTED, where transaction
+  features alone find almost nothing.
+- Per laundering attempt (caught if any of its test-day transactions is alerted), every
+  listed pattern gains except stacks (86% for both arms) and cycles (73% for both). These
+  are the patterns that need paths longer than one hop (see Limitations).
+
+**Repeat actors (D-15).** Test rows split by whether the sender or the receiver sent or
+received laundering in days 1–6. These labels only group the rows; they are never a feature.
+
+| Group | Rows | Laundering | PR-AUC: transaction features | PR-AUC: + graph | Recall: transaction features | Recall: + graph |
+|---|---|---|---|---|---|---|
+| sender or receiver laundered in days 1–6 | 95,322 | 296 (31%) | 0.362 | 0.418 | 38% | 48% |
+| neither account laundered in days 1–6 | 767,470 | 660 (69%) | 0.060 | 0.201 | 40% | 63% |
+
+The gain is larger for the 69% of test laundering with no laundering history at either
+account (recall +22.4 points) than for repeat actors (+10.5 points). The graph features do
+not work mainly as a fingerprint of known bad accounts.
 <!-- results:end -->
 
 ## Limitations
@@ -66,7 +165,8 @@ Every choice, its alternatives and its reason: [DECISIONS.md](DECISIONS.md).
 - **Ten days.** One test window of two days (a Friday and a Saturday). No view of drift over
   weeks, and the weekend effect in the base rate is a property of this simulator.
 - **Cold start.** Graph features exist only for accounts seen in the history window. Few test
-  rows have an unseen account here (≈0.1%), far fewer than in a real bank with new customers.
+  rows have an unseen account here (0.12% an unseen sender, 0.10% an unseen receiver), far
+  fewer than in a real bank with new customers.
 - **History length differs.** Training rows see 1–5 days of history, test rows 6. Per-day
   scaling fixes degree and amounts, but distinct counterparties and triangles still shrink
   per day as history grows.
