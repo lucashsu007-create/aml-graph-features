@@ -1,6 +1,6 @@
 PY := uv run python
 
-.PHONY: setup data features train eval leakage errors all test clean-cache
+.PHONY: setup data features train eval leakage errors all test clean-cache site
 
 setup:
 	uv sync
@@ -31,3 +31,7 @@ test:
 
 clean-cache:
 	rm -rf data/interim/*
+
+# export the study page for lucas-hsu.com: make site OUT=<site>/public/aml-graph
+site:
+	$(PY) tools/export_site.py $(OUT)

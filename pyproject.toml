@@ -27,7 +27,7 @@ packages = ["src/amlgraph"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
-pythonpath = ["tests"]
+pythonpath = ["tests", "."]
 
 [dependency-groups]
 dev = [
